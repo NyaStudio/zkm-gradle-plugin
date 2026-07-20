@@ -1,0 +1,8 @@
+@CLASSPATH_STMT@
+open openNestedArchives=false @INPUT@;
+
+@EXCLUDE@
+
+obfuscate @OBFUSCATE_OPTIONS@;
+
+saveAll archiveCompression=all @OUTPUT@;
