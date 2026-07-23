@@ -88,25 +88,47 @@ abstract class ZkmTransformTask : DefaultTask() {
     private fun File.zkmPath() = absolutePath.replace('\\', '/')
 
     private fun extractJavaBase(work: File): File? {
-        val jmod = File(System.getProperty("java.home"), "jmods/java.base.jmod")
-        if (!jmod.exists()) {
-            logger.warn("[ZKM Plugin] Cannot find ${jmod.path}! skipped java.base Explanation; Is using JDK?")
-            return null
-        }
         val outJar = File(work, "jdk-java.base.jar")
-        ZipFile(jmod).use { zf ->
-            ZipOutputStream(outJar.outputStream().buffered()).use { zos ->
-                val entries = zf.entries()
-                while (entries.hasMoreElements()) {
-                    val e = entries.nextElement()
-                    if (e.isDirectory || !e.name.startsWith("classes/") || !e.name.endsWith(".class")) continue
-                    zos.putNextEntry(ZipEntry(e.name.removePrefix("classes/")))
-                    zf.getInputStream(e).use { it.copyTo(zos) }
-                    zos.closeEntry()
+        val jmod = File(System.getProperty("java.home"), "jmods/java.base.jmod")
+        if (jmod.exists()) {
+            ZipFile(jmod).use { zf ->
+                ZipOutputStream(outJar.outputStream().buffered()).use { zos ->
+                    val entries = zf.entries()
+                    while (entries.hasMoreElements()) {
+                        val e = entries.nextElement()
+                        if (e.isDirectory || !e.name.startsWith("classes/") || !e.name.endsWith(".class")) continue
+                        zos.putNextEntry(ZipEntry(e.name.removePrefix("classes/")))
+                        zf.getInputStream(e).use { it.copyTo(zos) }
+                        zos.closeEntry()
+                    }
                 }
             }
+            return outJar
         }
-        return outJar
+
+        return try {
+            val fs = try {
+                java.nio.file.FileSystems.getFileSystem(java.net.URI.create("jrt:/"))
+            } catch (_: java.nio.file.FileSystemNotFoundException) {
+                java.nio.file.FileSystems.newFileSystem(java.net.URI.create("jrt:/"), emptyMap<String, Any>())
+            }
+            val base = fs.getPath("/modules/java.base")
+            ZipOutputStream(outJar.outputStream().buffered()).use { zos ->
+                java.nio.file.Files.walk(base).use { stream ->
+                    stream.filter { it.toString().endsWith(".class") }.forEach { p ->
+                        val rel = base.relativize(p).toString().replace('\\', '/')
+                        zos.putNextEntry(ZipEntry(rel))
+                        java.nio.file.Files.newInputStream(p).use { it.copyTo(zos) }
+                        zos.closeEntry()
+                    }
+                }
+            }
+            logger.lifecycle("[ZKM Plugin] jmods missing; extracted java.base from jrt:/ (runtime=${System.getProperty("java.home")})")
+            outJar
+        } catch (t: Throwable) {
+            logger.warn("[ZKM Plugin] Neither jmods/java.base.jmod exists nor is jrt:/ readable; skipping java.base as a fallback:${t.message}")
+            null
+        }
     }
 
     private fun renderScript(input: File, out: File, extraClasspath: List<File>): String {

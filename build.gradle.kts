@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "cn.xcnya"
-version = "0.1.3"
+version = "0.1.4"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
